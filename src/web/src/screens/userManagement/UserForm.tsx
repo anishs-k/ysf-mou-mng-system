@@ -4,6 +4,7 @@
  * client-only Confirm Password, and shows the API's field errors under their
  * fields. Zone access is an "All zones" switch or a checkbox list of zones (at
  * least one). On edit only changed fields are sent; a blank password is unchanged.
+ * SPEC-39: an optional Staff ID links the login to an HMRC employee.
  */
 
 import { USER_ROLES, USER_ROLE_LABELS, validateUserAccount } from "@mou/domain";
@@ -16,7 +17,7 @@ import type { ManagedUser, UserAccountDetails, ZoneOption } from "../../api/clie
 import { Field, SelectInput, TextInput } from "../../ui/form.tsx";
 import { Button, Card, SectionTitle } from "../../ui/primitives.tsx";
 
-type FieldName = "username" | "email" | "fullName" | "password" | "confirmPassword" | "role" | "allZones" | "zoneIds";
+type FieldName = "username" | "email" | "fullName" | "password" | "confirmPassword" | "role" | "allZones" | "zoneIds" | "staffId";
 
 interface FormState {
   readonly username: string;
@@ -27,6 +28,7 @@ interface FormState {
   readonly role: string;
   readonly allZones: boolean;
   readonly zoneIds: readonly string[];
+  readonly staffId: string;
 }
 
 const ROLE_OPTIONS = USER_ROLES.map((role) => ({ value: role, label: USER_ROLE_LABELS[role] }));
@@ -42,13 +44,15 @@ function initialState(user: ManagedUser | null): FormState {
     role: user?.role ?? "VIEWER",
     allZones: user?.allZones ?? false,
     zoneIds: user?.zones.map((zone) => zone.id) ?? [],
+    staffId: user?.staffId ?? "",
   };
 }
 
 /** Create: everything. Edit: only what differs from the loaded user. */
 function toInput(form: FormState, user: ManagedUser | null): UserAccountInput {
   if (user === null) {
-    return { ...form, zoneIds: form.allZones ? [] : form.zoneIds };
+    const { staffId, ...rest } = form;
+    return { ...rest, zoneIds: form.allZones ? [] : form.zoneIds, ...(staffId.trim() === "" ? {} : { staffId }) };
   }
   const original = initialState(user);
   const zonesChanged = form.allZones !== original.allZones || [...form.zoneIds].sort().join() !== [...original.zoneIds].sort().join();
@@ -58,6 +62,7 @@ function toInput(form: FormState, user: ManagedUser | null): UserAccountInput {
     ...(form.fullName !== original.fullName ? { fullName: form.fullName } : {}),
     ...(form.password !== "" ? { password: form.password } : {}),
     ...(form.role !== original.role ? { role: form.role } : {}),
+    ...(form.staffId.trim() !== original.staffId ? { staffId: form.staffId } : {}),
     ...(zonesChanged ? { allZones: form.allZones, zoneIds: form.allZones ? [] : form.zoneIds } : {}),
   };
 }
@@ -148,6 +153,10 @@ export function UserForm({ user, zones, isSelf, onSaved, onCancel }: UserFormPro
               onChange={(value) => set("role", value as UserRole)}
             />
             <FieldError message={errors.role} />
+          </Field>
+          <Field label="Staff ID" htmlFor="user-staff-id" hint="The employee code from HMRC. Links this login to the employee's own access.">
+            <TextInput id="user-staff-id" value={form.staffId} onChange={(value) => set("staffId", value)} />
+            <FieldError message={errors.staffId} />
           </Field>
           <Field
             label="Password"

@@ -252,7 +252,7 @@ test("AC4 every reference list is served with a label for each value", () => {
     { options: SCHEME_OPTIONS, size: 7 },
     { options: TENURE_UNIT_OPTIONS, size: 2 },
     { options: ITEM_TYPE_OPTIONS, size: 2 },
-    { options: USER_ROLE_OPTIONS, size: 5 },
+    { options: USER_ROLE_OPTIONS, size: 17 }, // SPEC-38: 5 + 12 department roles
     { options: MOU_STATUS_OPTIONS, size: 3 },
     { options: CONTACT_TYPE_OPTIONS, size: 2 },
     { options: REGISTRATION_TYPE_OPTIONS, size: 10 },
@@ -365,7 +365,7 @@ test("the aggregate served by /api/enums covers all twelve reference lists", () 
 });
 
 test("SPEC-26 adds the HR and Finance roles, labelled for the user form", () => {
-  assert.deepEqual([...USER_ROLES], ["ADMIN", "DATA_ENTRY", "VIEWER", "HR", "FINANCE"]);
+  assert.deepEqual(USER_ROLES.slice(0, 5), ["ADMIN", "DATA_ENTRY", "VIEWER", "HR", "FINANCE"]);
   const labels = Object.fromEntries(USER_ROLE_OPTIONS.map((option) => [option.value, option.label]));
   assert.equal(labels["HR"], "HR");
   assert.equal(labels["FINANCE"], "Finance");
@@ -373,7 +373,9 @@ test("SPEC-26 adds the HR and Finance roles, labelled for the user form", () => 
 
 test("SPEC-26 HR and Finance author records like Data Entry; a Viewer does not", () => {
   assert.deepEqual([...AUTHORING_ROLES], ["ADMIN", "DATA_ENTRY", "HR", "FINANCE"]);
-  for (const role of USER_ROLES) assert.equal(canAuthorRecords(role), role !== "VIEWER", role);
+  // SPEC-38: the department roles start with no access, so they do not author either.
+  for (const role of USER_ROLES) assert.equal(canAuthorRecords(role), (AUTHORING_ROLES as readonly string[]).includes(role), role);
+  assert.equal(canAuthorRecords("VIEWER"), false);
 });
 
 test("SPEC-26 only Admin, HR and Finance may edit an agreement", () => {

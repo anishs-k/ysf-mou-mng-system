@@ -25,6 +25,8 @@ const PATH_PERMISSIONS: Readonly<Record<string, Permission>> = {
   "/export": "export.data",
   "/export/excel": "export.data",
   "/export/pdf": "export.data",
+  // SPEC-37: the HMRC staff register.
+  "/hmrc": "hmrc.view",
 };
 
 export function isSuperAdmin(user: Pick<AuthUser, "role" | "allZones">): boolean {

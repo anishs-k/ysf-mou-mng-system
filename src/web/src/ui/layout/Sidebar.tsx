@@ -47,6 +47,8 @@ const NAV_ENTRIES: readonly NavEntry[] = [
   { path: "/agreements/history", label: "Agreement History", icon: "history", iconClass: "w-5 h-5" },
   { path: "/zones/overview", label: "Zone Dashboard", icon: "map", iconClass: "w-5 h-5" },
   { path: "/export", label: "Export", icon: "download", iconClass: "w-5 h-5" },
+  // SPEC-37: the staff register, for roles with "hmrc.view".
+  { path: "/hmrc", label: "HMRC", icon: "table", iconClass: "w-5 h-5" },
   { section: "Operation" },
   { path: "/user-manual", label: "User Manual", icon: "book", iconClass: "w-5 h-5" },
   {

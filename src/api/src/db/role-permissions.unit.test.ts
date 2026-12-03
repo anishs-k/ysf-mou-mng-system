@@ -12,10 +12,13 @@ import { EDITABLE_ROLES, ROLE_PERMISSIONS } from "@mou/domain";
 
 import { permissionChanges } from "./role-permissions.ts";
 
-const MIGRATION = new URL("../../drizzle/0023_spec33_role_permissions.sql", import.meta.url);
+/** Every migration that seeds role_permission; together they hold the default matrix. */
+const SEEDING_MIGRATIONS = ["0023_spec33_role_permissions.sql", "0025_spec37_hmrc.sql"].map(
+  (name) => new URL(`../../drizzle/${name}`, import.meta.url),
+);
 
-test("SPEC-33 migration 0023 seeds the SPEC-32 matrix for the four editable roles, and nothing for ADMIN", async () => {
-  const sql = await readFile(MIGRATION, "utf8");
+test("SPEC-33 / SPEC-37 the seeding migrations hold the default matrix for the four editable roles, and nothing for ADMIN", async () => {
+  const sql = (await Promise.all(SEEDING_MIGRATIONS.map((file) => readFile(file, "utf8")))).join(" ");
   const seeded = [...sql.matchAll(/\('([A-Z_]+)', '([a-z.]+)'\)/g)].map((match) => `${match[1]} ${match[2]}`);
   const expected = EDITABLE_ROLES.flatMap((role) => ROLE_PERMISSIONS[role].map((permission) => `${role} ${permission}`));
   assert.deepEqual(seeded.sort(), expected.sort());

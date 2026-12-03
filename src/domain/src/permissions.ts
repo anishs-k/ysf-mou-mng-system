@@ -7,6 +7,9 @@
  * SPEC-33: ROLE_PERMISSIONS becomes the default seeded into the role_permission
  * table, which a super admin edits. ADMIN always holds everything, "users.manage"
  * is never granted to another role, and a change permission brings its view.
+ * SPEC-37 adds the HMRC staff register: view, upload, and seeing sensitive numbers in full.
+ * SPEC-38 adds the department roles, editable and empty by default.
+ * SPEC-39 adds per-employee changes on top of a role: extra grants and revokes.
  */
 
 import type { UserRole } from "./enums.ts";
@@ -27,6 +30,9 @@ export const PERMISSIONS = [
   "alerts.ack",
   "export.data",
   "contacts.export",
+  "hmrc.view",
+  "hmrc.upload",
+  "hmrc.sensitive",
   "users.manage",
 ] as const;
 
@@ -69,6 +75,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     "alerts.ack",
     "export.data",
     "contacts.export",
+    // SPEC-37: HR keeps the staff register (masked; full numbers are Admin only).
+    "hmrc.view",
+    "hmrc.upload",
   ],
   FINANCE: [
     "company.create",
@@ -86,6 +95,19 @@ export const ROLE_PERMISSIONS: Readonly<Record<UserRole, readonly Permission[]>>
     "contacts.export",
   ],
   VIEWER: ["company.view", "commercial.view", "payroll.view", "documents.view"],
+  // SPEC-38: department roles start with no access.
+  OPERATION_FIELD: [],
+  OPERATION_STAFF: [],
+  TRAINING: [],
+  SOURCING: [],
+  ACCOUNTS: [],
+  DATA_MANAGEMENT: [],
+  BUSINESS_DEVELOPMENT: [],
+  NAPS: [],
+  ZONAL: [],
+  INSURANCE: [],
+  NATS: [],
+  STORE: [],
 };
 
 /** Whether the default matrix gives `role` the permission (SPEC-33: live checks read the user's stored permissions). */
@@ -94,7 +116,25 @@ export function hasPermission(role: UserRole, permission: Permission): boolean {
 }
 
 /** SPEC-33: the roles whose permissions a super admin may change; ADMIN is locked. */
-export const EDITABLE_ROLES = ["DATA_ENTRY", "HR", "FINANCE", "VIEWER"] as const satisfies readonly UserRole[];
+export const EDITABLE_ROLES = [
+  "DATA_ENTRY",
+  "HR",
+  "FINANCE",
+  "VIEWER",
+  // SPEC-38 department roles, in DEPARTMENT_ROLES order.
+  "OPERATION_FIELD",
+  "OPERATION_STAFF",
+  "TRAINING",
+  "SOURCING",
+  "ACCOUNTS",
+  "DATA_MANAGEMENT",
+  "BUSINESS_DEVELOPMENT",
+  "NAPS",
+  "ZONAL",
+  "INSURANCE",
+  "NATS",
+  "STORE",
+] as const satisfies readonly UserRole[];
 
 export type EditableRole = (typeof EDITABLE_ROLES)[number];
 
@@ -110,6 +150,8 @@ const IMPLIED_VIEW: Readonly<Partial<Record<Permission, Permission>>> = {
   "payroll.edit": "payroll.view",
   "documents.upload": "documents.view",
   "contacts.export": "contacts.view",
+  "hmrc.upload": "hmrc.view",
+  "hmrc.sensitive": "hmrc.view",
 };
 
 /**
@@ -152,6 +194,9 @@ export const PERMISSION_SECTIONS: readonly PermissionSection[] = [
   { label: "Acknowledge alerts", change: "alerts.ack" },
   { label: "Export (Excel / PDF)", change: "export.data" },
   { label: "Contacts export", change: "contacts.export" },
+  // SPEC-37: the HMRC staff register; "Change" = upload a PagarBook staff file.
+  { label: "HMRC staff details", view: "hmrc.view", change: "hmrc.upload" },
+  { label: "HMRC full Aadhar / PAN / bank numbers", view: "hmrc.sensitive" },
 ];
 
 /** Which of the three Edit Agreement sections an edit actually changed. */
@@ -177,4 +222,35 @@ export function forbiddenEditSections(permissions: readonly Permission[], change
   return EDIT_SECTIONS.filter((section) => changed[section.key] && !permissions.includes(section.permission)).map(
     (section) => section.label,
   );
+}
+
+/** SPEC-39: what one employee has on top of their role - extra permissions, and role permissions taken away. */
+export interface PermissionOverride {
+  readonly grants: readonly string[];
+  readonly revokes: readonly string[];
+}
+
+/**
+ * SPEC-39: an employee's access - the role's grants plus the extra ones (each
+ * bringing its view), minus the revoked ones; revoking a view also drops every
+ * change permission that needs it. Unknown values and "users.manage" never pass.
+ */
+export function applyOverride(base: readonly string[], override: PermissionOverride): Permission[] {
+  const granted = new Set(normalizeGrant([...base, ...override.grants]));
+  for (const revoked of override.revokes) {
+    for (const permission of PERMISSIONS) {
+      if (permission === revoked || IMPLIED_VIEW[permission] === revoked) granted.delete(permission);
+    }
+  }
+  return PERMISSIONS.filter((permission) => granted.has(permission));
+}
+
+/** SPEC-39: the smallest override that turns the role's grants into the wanted set (both normalised). */
+export function overrideBetween(base: readonly string[], wanted: readonly string[]): { grants: Permission[]; revokes: Permission[] } {
+  const from = normalizeGrant(base);
+  const to = normalizeGrant(wanted);
+  return {
+    grants: to.filter((permission) => !from.includes(permission)),
+    revokes: from.filter((permission) => !to.includes(permission)),
+  };
 }

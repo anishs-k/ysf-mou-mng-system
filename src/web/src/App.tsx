@@ -15,6 +15,7 @@ import { EditAgreementScreen } from "./screens/EditAgreementScreen.tsx";
 import { ExistingCompaniesScreen } from "./screens/ExistingCompaniesScreen.tsx";
 import { ExpiryAlertsScreen } from "./screens/ExpiryAlertsScreen.tsx";
 import { ExportScreen } from "./screens/ExportScreen.tsx";
+import { HmrcScreen } from "./screens/HmrcScreen.tsx";
 import { LoginScreen } from "./screens/LoginScreen.tsx";
 import { RolePermissionsScreen } from "./screens/RolePermissionsScreen.tsx";
 import { UploadMouScreen } from "./screens/UploadMouScreen.tsx";
@@ -39,6 +40,7 @@ export default function App() {
           <Route path="/agreements/history" element={<AgreementHistoryScreen />} />
           <Route path="/zones/overview" element={<ZoneDashboardScreen />} />
           <Route path="/export" element={<ExportScreen />} />
+          <Route path="/hmrc" element={<HmrcScreen />} />
           <Route path="/user-manual" element={<UserManualScreen />} />
           <Route path="/admin/users" element={<UserManagementScreen />} />
           <Route path="/admin/permissions" element={<RolePermissionsScreen />} />

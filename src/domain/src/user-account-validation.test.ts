@@ -111,3 +111,15 @@ test("edit still validates a field that is present", () => {
   assert.ok(validateUserAccount({ zoneIds: [] }, "edit").errors.zoneIds);
   assert.ok(validateUserAccount({ allZones: true, zoneIds: [ZONE_A] }, "edit").errors.zoneIds);
 });
+
+test("SPEC-39 the Staff ID is optional, trimmed, and a blank one unlinks the login", () => {
+  assert.equal(create().value?.staffId, undefined);
+  assert.equal(create({ staffId: "  YS0012 " }).value?.staffId, "YS0012");
+  assert.equal(validateUserAccount({ staffId: "" }, "edit").value?.staffId, null);
+  assert.equal(validateUserAccount({ staffId: null }, "edit").value?.staffId, null);
+});
+
+test("SPEC-39 a Staff ID longer than 30 characters is refused", () => {
+  assert.equal(create({ staffId: "X".repeat(31) }).errors.staffId, "Enter a Staff ID of at most 30 characters");
+  assert.equal(create({ staffId: "X".repeat(30) }).errors.staffId, undefined);
+});

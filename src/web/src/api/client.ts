@@ -121,6 +121,8 @@ export interface ManagedUser {
   readonly allZones: boolean;
   readonly zones: readonly { readonly id: string; readonly name: string }[];
   readonly createdAt: string;
+  /** SPEC-39: the HMRC employee this login belongs to. */
+  readonly staffId: string | null;
 }
 
 /** Create sends every field; an edit sends only what changed (blank password = unchanged). */
@@ -132,6 +134,7 @@ export interface UserAccountDetails {
   readonly role?: UserRole;
   readonly allZones?: boolean;
   readonly zoneIds?: readonly string[];
+  readonly staffId?: string | null;
 }
 
 export type UserSaveResult =
@@ -191,6 +194,50 @@ export async function savePermissionMatrix(roles: readonly RoleGrant[]): Promise
     throw new Error((await userFailure(response, "Could not save the permissions")).message);
   }
   return (await response.json()) as PermissionMatrix;
+}
+
+/** SPEC-39: one employee's access - the role that applies, its permissions, the employee's own changes and the result. */
+export interface EmployeeAccess {
+  readonly staffId: string;
+  readonly staffName: string;
+  readonly department: string | null;
+  readonly username: string | null;
+  readonly role: UserRole | null;
+  readonly roleSource: "login" | "department" | "none";
+  readonly locked: boolean;
+  readonly rolePermissions: readonly Permission[];
+  readonly grants: readonly Permission[];
+  readonly revokes: readonly Permission[];
+  readonly permissions: readonly Permission[];
+}
+
+export interface EmployeeAccessPage {
+  readonly rows: readonly EmployeeAccess[];
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+/** GET /api/admin/employee-access - search by Staff ID or name, 5 a page. */
+export async function fetchEmployeeAccess(q: string, page: number): Promise<EmployeeAccessPage> {
+  const query = new URLSearchParams({ q, page: String(page) });
+  const response = await request(`/api/admin/employee-access?${query.toString()}`);
+  if (!response.ok) {
+    throw new Error(`GET /api/admin/employee-access failed with status ${response.status}`);
+  }
+  return (await response.json()) as EmployeeAccessPage;
+}
+
+/** PUT /api/admin/employee-access/:staffId with the wanted access; resolves with the employee as saved. */
+export async function saveEmployeeAccess(staffId: string, permissions: readonly Permission[]): Promise<EmployeeAccess> {
+  const response = await request(`/api/admin/employee-access/${encodeURIComponent(staffId)}`, {
+    method: "PUT",
+    body: JSON.stringify({ permissions }),
+  });
+  if (!response.ok) {
+    throw new Error((await userFailure(response, "Could not save the employee's access")).message);
+  }
+  return (await response.json()) as EmployeeAccess;
 }
 
 /** DELETE /api/admin/users/:userId — section 5.5. Rejects with the API's message. */
@@ -1638,4 +1685,88 @@ export async function uploadBulkCompanies(files: readonly File[]): Promise<BulkU
     rowErrors: answer.rowErrors ?? [],
     fileErrors: answer.fileErrors ?? [],
   };
+}
+
+// ---------------------------------------------------------------------------
+// SPEC-37 HMRC staff register
+// ---------------------------------------------------------------------------
+
+/** One staff member in the list - no sensitive numbers. */
+export interface StaffListRow {
+  readonly id: string;
+  readonly staffId: string;
+  readonly staffName: string;
+  readonly phone: string | null;
+  readonly email: string | null;
+  readonly designation: string | null;
+  readonly department: string | null;
+  readonly branch: string | null;
+  readonly dateOfJoining: string | null;
+}
+
+export interface StaffListResponse {
+  readonly rows: readonly StaffListRow[];
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+/** One staff member in full; Aadhar, PAN, UAN, ESI, PF and bank account are masked when `sensitiveMasked`. */
+export interface StaffDetail extends StaffListRow {
+  readonly gender: string | null;
+  readonly bloodGroup: string | null;
+  readonly dateOfBirth: string | null;
+  readonly maritalStatus: string | null;
+  readonly uanNumber: string | null;
+  readonly aadharNumber: string | null;
+  readonly panNumber: string | null;
+  readonly esiNumber: string | null;
+  readonly pfNumber: string | null;
+  readonly bankName: string | null;
+  readonly bankAccountNumber: string | null;
+  readonly bankAccountName: string | null;
+  readonly bankIfsc: string | null;
+  readonly sensitiveMasked: boolean;
+}
+
+export interface StaffFilters {
+  readonly q: string;
+  readonly department: string;
+  readonly branch: string;
+}
+
+export interface StaffUploadResult {
+  readonly inserted: number;
+  readonly updated: number;
+  readonly skipped: number;
+  readonly errors: readonly { readonly row: number; readonly message: string }[];
+}
+
+async function hmrcJson<T>(response: Response, what: string): Promise<T> {
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `${what} failed with status ${response.status}`);
+  }
+  return (await response.json()) as T;
+}
+
+export async function fetchStaff(filters: StaffFilters, page: number, pageSize = 25): Promise<StaffListResponse> {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  for (const [key, value] of Object.entries(filters)) if (value.trim() !== "") params.set(key, value.trim());
+  return hmrcJson(await request(`/api/hmrc/staff?${params.toString()}`), "Loading staff");
+}
+
+export async function fetchStaffDetail(id: string): Promise<StaffDetail> {
+  return hmrcJson(await request(`/api/hmrc/staff/${id}`), "Loading the staff member");
+}
+
+export async function fetchStaffFilterOptions(): Promise<{ departments: readonly string[]; branches: readonly string[] }> {
+  return hmrcJson(await request("/api/hmrc/filters"), "Loading the filters");
+}
+
+/** Adds new staff and updates existing ones by Staff ID; rows that could not be read come back in `errors`. */
+export async function uploadStaffFile(file: File): Promise<StaffUploadResult> {
+  const body = new FormData();
+  body.append("file", file);
+  return hmrcJson(await apiFetch("/api/hmrc/upload", { method: "POST", credentials: "include", body }), "Uploading the staff file");
 }

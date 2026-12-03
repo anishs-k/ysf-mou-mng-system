@@ -1,0 +1,5 @@
+-- SPEC-38: the department roles join the user and role_permission role lists. They start with no grants, so nothing is seeded.
+ALTER TABLE "role_permission" DROP CONSTRAINT "role_permission_role_chk";--> statement-breakpoint
+ALTER TABLE "user" DROP CONSTRAINT "user_role_chk";--> statement-breakpoint
+ALTER TABLE "role_permission" ADD CONSTRAINT "role_permission_role_chk" CHECK (role IN ('DATA_ENTRY', 'HR', 'FINANCE', 'VIEWER', 'OPERATION_FIELD', 'OPERATION_STAFF', 'TRAINING', 'SOURCING', 'ACCOUNTS', 'DATA_MANAGEMENT', 'BUSINESS_DEVELOPMENT', 'NAPS', 'ZONAL', 'INSURANCE', 'NATS', 'STORE'));--> statement-breakpoint
+ALTER TABLE "user" ADD CONSTRAINT "user_role_chk" CHECK (role IN ('ADMIN', 'DATA_ENTRY', 'VIEWER', 'HR', 'FINANCE', 'OPERATION_FIELD', 'OPERATION_STAFF', 'TRAINING', 'SOURCING', 'ACCOUNTS', 'DATA_MANAGEMENT', 'BUSINESS_DEVELOPMENT', 'NAPS', 'ZONAL', 'INSURANCE', 'NATS', 'STORE'));

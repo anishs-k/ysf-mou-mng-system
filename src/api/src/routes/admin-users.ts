@@ -22,6 +22,7 @@ import {
   deleteManagedUser,
   findManagedUser,
   listManagedUsers,
+  staffIdStatus,
   takenIdentifiers,
   updateManagedUser,
 } from "../db/user-admin.ts";
@@ -47,6 +48,7 @@ function readInput(body: unknown): UserAccountInput {
     password: text("password"),
     role: text("role"),
     allZones: typeof allZones === "boolean" ? allZones : undefined,
+    staffId: raw["staffId"] === null ? null : text("staffId"),
     zoneIds:
       zoneIds === undefined ? undefined : Array.isArray(zoneIds) ? zoneIds.map((id) => (typeof id === "string" ? id : "")) : [""],
   };
@@ -82,6 +84,20 @@ async function check(db: Database, body: unknown, mode: UserAccountMode, exceptU
         },
       },
     };
+  }
+  // SPEC-39: a Staff ID must name an HMRC employee that no other login holds.
+  if (typeof value.staffId === "string") {
+    const staff = await staffIdStatus(db, value.staffId, exceptUserId);
+    if (!staff.exists) {
+      return { ok: false, status: 400, body: { error: "User details are not valid", errors: { staffId: "No employee has this Staff ID" } } };
+    }
+    if (staff.taken) {
+      return {
+        ok: false,
+        status: 409,
+        body: { error: "That Staff ID is already linked to another login", errors: { staffId: "Already linked to another login" } },
+      };
+    }
   }
   return { ok: true, value };
 }
@@ -135,6 +151,7 @@ export function createAdminUsersRouter(db: Database, pool: Pool): Router {
         role: value.role,
         allZones: value.allZones ?? false,
         zoneIds: value.zoneIds ?? [],
+        staffId: value.staffId ?? null,
       });
       response.status(201).json(await findManagedUser(db, userId));
     } catch (error) {

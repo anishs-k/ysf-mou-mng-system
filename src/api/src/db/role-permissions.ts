@@ -1,12 +1,12 @@
 /**
- * Purpose: SPEC-33's store for the editable permission matrix. Loads the four
- * non-admin roles' grants from role_permission, and saves a super admin's edit in
+ * Purpose: SPEC-33's store for the editable permission matrix. Loads the
+ * non-admin roles' grants (SPEC-38: the department roles too) from role_permission, and saves a super admin's edit in
  * one transaction: each role's grants are normalised (a change brings its view,
  * "users.manage" is never granted), replaced, and an audit row records who added
  * or removed what. ADMIN is not stored; it always holds every permission.
  */
 
-import { normalizeGrant, PERMISSIONS } from "@mou/domain";
+import { EDITABLE_ROLES, normalizeGrant, PERMISSIONS } from "@mou/domain";
 import type { EditableRole, Permission } from "@mou/domain";
 import { eq } from "drizzle-orm";
 
@@ -35,12 +35,8 @@ export async function loadRolePermissions(db: Database): Promise<RolePermissionM
   const rows = await db.select().from(rolePermission);
   const grantsOf = (role: EditableRole): Permission[] =>
     normalizeGrant(rows.filter((row) => row.role === role).map((row) => row.permission));
-  return {
-    DATA_ENTRY: grantsOf("DATA_ENTRY"),
-    HR: grantsOf("HR"),
-    FINANCE: grantsOf("FINANCE"),
-    VIEWER: grantsOf("VIEWER"),
-  };
+  // SPEC-38: every editable role, the department roles included; a role with no rows has no access.
+  return Object.fromEntries(EDITABLE_ROLES.map((role) => [role, grantsOf(role)])) as Record<EditableRole, Permission[]>;
 }
 
 /** Replaces the grants of each role given; an unchanged role writes nothing. Returns the saved matrix. */

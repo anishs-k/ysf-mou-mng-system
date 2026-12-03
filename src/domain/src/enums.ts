@@ -240,8 +240,30 @@ export const ITEM_TYPE_LABELS: Readonly<Record<ItemType, string>> = {
 
 export const ITEM_TYPE_OPTIONS = toOptions(ITEM_TYPES, ITEM_TYPE_LABELS);
 
-/** SPEC-26 appends HR and FINANCE; a super admin assigns every role (SPEC-21). */
-export const USER_ROLES = ["ADMIN", "DATA_ENTRY", "VIEWER", "HR", "FINANCE"] as const;
+/**
+ * SPEC-38: one role per HMRC staff department that had no role of its own
+ * (Admin, HR and Finance already had one). They start with no access; a super
+ * admin grants it on the Roles & Permissions screen.
+ */
+export const DEPARTMENT_ROLES = [
+  "OPERATION_FIELD",
+  "OPERATION_STAFF",
+  "TRAINING",
+  "SOURCING",
+  "ACCOUNTS",
+  "DATA_MANAGEMENT",
+  "BUSINESS_DEVELOPMENT",
+  "NAPS",
+  "ZONAL",
+  "INSURANCE",
+  "NATS",
+  "STORE",
+] as const;
+
+export type DepartmentRole = (typeof DEPARTMENT_ROLES)[number];
+
+/** SPEC-26 appends HR and FINANCE, SPEC-38 the department roles; a super admin assigns every role (SPEC-21). */
+export const USER_ROLES = ["ADMIN", "DATA_ENTRY", "VIEWER", "HR", "FINANCE", ...DEPARTMENT_ROLES] as const;
 
 export type UserRole = (typeof USER_ROLES)[number];
 
@@ -251,9 +273,28 @@ export const USER_ROLE_LABELS: Readonly<Record<UserRole, string>> = {
   VIEWER: "Viewer",
   HR: "HR",
   FINANCE: "Finance",
+  OPERATION_FIELD: "Operation Field",
+  OPERATION_STAFF: "Operation Staff",
+  TRAINING: "Training",
+  SOURCING: "Sourcing",
+  ACCOUNTS: "Accounts",
+  DATA_MANAGEMENT: "Data Management",
+  BUSINESS_DEVELOPMENT: "Business Development",
+  NAPS: "NAPS",
+  ZONAL: "Zonal",
+  INSURANCE: "Insurance",
+  NATS: "NATS",
+  STORE: "Store",
 };
 
 export const USER_ROLE_OPTIONS = toOptions(USER_ROLES, USER_ROLE_LABELS);
+
+/** SPEC-39: the role an HMRC department maps to - the role with the same label (any case) - or null. */
+export function roleForDepartment(department: string | null | undefined): UserRole | null {
+  const wanted = (department ?? "").trim().toLowerCase();
+  if (wanted === "") return null;
+  return USER_ROLES.find((role) => USER_ROLE_LABELS[role].toLowerCase() === wanted) ?? null;
+}
 
 /** SPEC-32: the role lists below are read from the permission matrix, in USER_ROLES order. */
 function rolesWith(permission: Permission): readonly UserRole[] {

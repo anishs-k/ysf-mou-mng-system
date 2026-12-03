@@ -4,6 +4,7 @@
  * identically. "create" requires every field except the full name; "edit" checks
  * only the fields present, and an empty password there means "unchanged". Pure:
  * whether a zone exists and is active, and uniqueness, are the API's to check.
+ * SPEC-39: an optional Staff ID links the login to an HMRC employee.
  */
 
 import { USER_ROLES } from "./enums.ts";
@@ -17,6 +18,8 @@ const MIN_PASSWORD = 8;
 const MAX_PASSWORD = 128;
 const MIN_NAME = 2;
 const MAX_NAME = 150;
+/** SPEC-39: hmrc.staff_id is varchar(30). */
+const MAX_STAFF_ID = 30;
 
 export type UserAccountMode = "create" | "edit";
 
@@ -29,6 +32,8 @@ export interface UserAccountInput {
   readonly role?: string;
   readonly allZones?: boolean;
   readonly zoneIds?: readonly string[];
+  /** SPEC-39: the HMRC Staff ID this login belongs to; blank or null unlinks it. */
+  readonly staffId?: string | null;
 }
 
 /** Normalised values; on edit only the fields that were sent are present. */
@@ -40,6 +45,7 @@ export interface UserAccountValues {
   readonly role?: UserRole;
   readonly allZones?: boolean;
   readonly zoneIds?: readonly string[];
+  readonly staffId?: string | null;
 }
 
 export type UserAccountErrors = Partial<Record<keyof UserAccountInput, string>>;
@@ -140,6 +146,15 @@ export function validateUserAccount(input: UserAccountInput, mode: UserAccountMo
     value.zoneIds = [...input.zoneIds];
   } else if (creating && input.allZones === true) {
     value.zoneIds = [];
+  }
+
+  if (input.staffId !== undefined) {
+    const staffId = (input.staffId ?? "").trim();
+    if (staffId.length > MAX_STAFF_ID) {
+      errors.staffId = `Enter a Staff ID of at most ${MAX_STAFF_ID} characters`;
+    } else {
+      value.staffId = staffId === "" ? null : staffId;
+    }
   }
 
   return Object.keys(errors).length > 0 ? { errors } : { value, errors };

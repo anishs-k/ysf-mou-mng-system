@@ -8,14 +8,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { USER_ROLES } from "./enums.ts";
+import { DEPARTMENT_ROLES, roleForDepartment, USER_ROLE_LABELS, USER_ROLES } from "./enums.ts";
 import type { UserRole } from "./enums.ts";
 import {
+  applyOverride,
   EDITABLE_ROLES,
   effectivePermissions,
   forbiddenEditSections,
   hasPermission,
   normalizeGrant,
+  overrideBetween,
   PERMISSION_SECTIONS,
   PERMISSIONS,
   ROLE_PERMISSIONS,
@@ -39,10 +41,21 @@ const EXPECTED: Readonly<Record<Permission, string>> = {
   "alerts.ack": "ADHF",
   "export.data": "ADHF",
   "contacts.export": "AHF",
+  "hmrc.view": "AH",
+  "hmrc.upload": "AH",
+  "hmrc.sensitive": "A",
   "users.manage": "A",
 };
 
-const LETTER: Readonly<Record<UserRole, string>> = { ADMIN: "A", DATA_ENTRY: "D", HR: "H", FINANCE: "F", VIEWER: "V" };
+/** SPEC-38: the department roles start with nothing, so "-" (in no expected string) stands for each. */
+const LETTER: Readonly<Record<UserRole, string>> = {
+  ADMIN: "A",
+  DATA_ENTRY: "D",
+  HR: "H",
+  FINANCE: "F",
+  VIEWER: "V",
+  ...Object.fromEntries(DEPARTMENT_ROLES.map((role) => [role, "-"])),
+} as Record<UserRole, string>;
 
 test("SPEC-32 every permission in the matrix is covered by the expected table", () => {
   assert.deepEqual([...PERMISSIONS].sort(), Object.keys(EXPECTED).sort());
@@ -64,6 +77,8 @@ test("SPEC-32 an edit permission always comes with its view permission", () => {
     ["payroll.edit", "payroll.view"],
     ["documents.upload", "documents.view"],
     ["contacts.export", "contacts.view"],
+    ["hmrc.upload", "hmrc.view"],
+    ["hmrc.sensitive", "hmrc.view"],
   ];
   for (const role of USER_ROLES) {
     for (const [edit, view] of pairs) {
@@ -89,7 +104,7 @@ test("SPEC-32 Edit Agreement: HR may not change commercial, Finance may not chan
 });
 
 test("SPEC-33 ADMIN is locked to every permission; the other four roles are editable", () => {
-  assert.deepEqual([...EDITABLE_ROLES], ["DATA_ENTRY", "HR", "FINANCE", "VIEWER"]);
+  assert.deepEqual([...EDITABLE_ROLES], ["DATA_ENTRY", "HR", "FINANCE", "VIEWER", ...DEPARTMENT_ROLES]);
   assert.deepEqual(effectivePermissions("ADMIN", []), [...PERMISSIONS]);
   assert.deepEqual(effectivePermissions("VIEWER", ["payroll.view"]), ["payroll.view"]);
 });
@@ -110,4 +125,77 @@ test("SPEC-33 the default matrix is already normalised for every editable role",
 test("SPEC-33 the screen's sections cover every grantable permission exactly once", () => {
   const listed = PERMISSION_SECTIONS.flatMap((section) => [section.view, section.change]).filter((value) => value !== undefined);
   assert.deepEqual([...listed].sort(), PERMISSIONS.filter((permission) => permission !== "users.manage").sort());
+});
+
+test("SPEC-37 HMRC: HR may view and upload staff details; only Admin sees Aadhar, PAN and bank numbers in full", () => {
+  assert.deepEqual(normalizeGrant(["hmrc.sensitive"]), ["hmrc.view", "hmrc.sensitive"]);
+  assert.deepEqual(normalizeGrant(["hmrc.upload"]), ["hmrc.view", "hmrc.upload"]);
+  assert.ok(PERMISSION_SECTIONS.some((section) => section.view === "hmrc.view" && section.change === "hmrc.upload"));
+  assert.ok(PERMISSION_SECTIONS.some((section) => section.view === "hmrc.sensitive"));
+});
+
+test("SPEC-38 the twelve HMRC departments without a role of their own become roles, with no access at first", () => {
+  assert.deepEqual(
+    DEPARTMENT_ROLES.map((role) => USER_ROLE_LABELS[role]),
+    [
+      "Operation Field",
+      "Operation Staff",
+      "Training",
+      "Sourcing",
+      "Accounts",
+      "Data Management",
+      "Business Development",
+      "NAPS",
+      "Zonal",
+      "Insurance",
+      "NATS",
+      "Store",
+    ],
+  );
+  for (const role of DEPARTMENT_ROLES) {
+    assert.ok(USER_ROLES.includes(role), role);
+    assert.ok(EDITABLE_ROLES.includes(role), role);
+    assert.deepEqual(ROLE_PERMISSIONS[role], [], role);
+  }
+});
+
+test("SPEC-38 Admin, HR and Finance are not repeated as department roles", () => {
+  assert.equal(new Set(USER_ROLES).size, USER_ROLES.length);
+  const labels = USER_ROLES.map((role) => USER_ROLE_LABELS[role]);
+  assert.equal(new Set(labels).size, labels.length);
+});
+
+test("SPEC-39 an employee's access is the role's plus extra grants, minus revoked ones", () => {
+  const base = ROLE_PERMISSIONS.VIEWER;
+  assert.deepEqual(applyOverride(base, { grants: [], revokes: [] }), [...base]);
+  assert.deepEqual(applyOverride(base, { grants: ["export.data"], revokes: ["payroll.view"] }), [
+    "company.view",
+    "commercial.view",
+    "documents.view",
+    "export.data",
+  ]);
+});
+
+test("SPEC-39 an extra change brings its view; revoking a view also drops its change", () => {
+  assert.deepEqual(applyOverride([], { grants: ["contacts.edit"], revokes: [] }), ["contacts.view", "contacts.edit"]);
+  assert.deepEqual(applyOverride(["contacts.view", "contacts.edit", "contacts.export"], { grants: [], revokes: ["contacts.view"] }), []);
+  assert.deepEqual(applyOverride([], { grants: ["users.manage"], revokes: [] }), []);
+});
+
+test("SPEC-39 overrideBetween stores only the difference from the role, and applying it gives the wanted set back", () => {
+  const base = ROLE_PERMISSIONS.FINANCE;
+  const wanted = ["company.view", "commercial.edit", "hmrc.view"];
+  const override = overrideBetween(base, wanted);
+  assert.deepEqual(applyOverride(base, override), normalizeGrant(wanted));
+  assert.deepEqual(overrideBetween(ROLE_PERMISSIONS.VIEWER, ROLE_PERMISSIONS.VIEWER), { grants: [], revokes: [] });
+  assert.deepEqual(overrideBetween(["payroll.view"], ["payroll.edit"]), { grants: ["payroll.edit"], revokes: [] });
+});
+
+test("SPEC-39 a department maps to the role of the same name, else none", () => {
+  assert.equal(roleForDepartment("Operation Field"), "OPERATION_FIELD");
+  assert.equal(roleForDepartment("  hr "), "HR");
+  assert.equal(roleForDepartment("Accounts"), "ACCOUNTS");
+  assert.equal(roleForDepartment(""), null);
+  assert.equal(roleForDepartment(null), null);
+  assert.equal(roleForDepartment("Unknown Team"), null);
 });

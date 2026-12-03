@@ -11,7 +11,7 @@ import type { UserRole } from "@mou/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import type { Database } from "./client.ts";
-import { session, user, userZone, zone } from "./schema.ts";
+import { hmrc, session, user, userZone, zone } from "./schema.ts";
 
 export interface ManagedUser {
   readonly userId: string;
@@ -22,6 +22,8 @@ export interface ManagedUser {
   readonly allZones: boolean;
   readonly zones: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   readonly createdAt: Date;
+  /** SPEC-39: the HMRC employee this login belongs to. */
+  readonly staffId: string | null;
 }
 
 export interface NewManagedUser {
@@ -32,6 +34,7 @@ export interface NewManagedUser {
   readonly role: UserRole;
   readonly allZones: boolean;
   readonly zoneIds: readonly string[];
+  readonly staffId: string | null;
 }
 
 export interface ManagedUserChanges {
@@ -42,6 +45,7 @@ export interface ManagedUserChanges {
   readonly role?: UserRole;
   readonly allZones?: boolean;
   readonly zoneIds?: readonly string[];
+  readonly staffId?: string | null;
 }
 
 /** Why a write was refused; the route maps each to its HTTP answer. */
@@ -85,6 +89,7 @@ const MANAGED_COLUMNS = {
   role: user.role,
   allZones: user.allZones,
   createdAt: user.createdAt,
+  staffId: user.staffId,
 };
 
 /** Section 5.2: active users only, by username; an all-zone user's zones are []. */
@@ -112,6 +117,17 @@ export async function allZonesActive(db: Database, zoneIds: readonly string[]): 
     .from(zone)
     .where(and(inArray(zone.id, [...zoneIds]), eq(zone.isActive, true)));
   return rows.length === zoneIds.length;
+}
+
+/** SPEC-39: whether the Staff ID names an HMRC employee, and whether another active login already holds it. */
+export async function staffIdStatus(db: Database, staffId: string, exceptUserId?: string): Promise<{ exists: boolean; taken: boolean }> {
+  const found = await db.select({ id: hmrc.id }).from(hmrc).where(eq(hmrc.staffId, staffId)).limit(1);
+  const holders = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(and(eq(user.staffId, staffId), exceptUserId === undefined ? undefined : sql`${user.id} <> ${exceptUserId}`))
+    .limit(1);
+  return { exists: found.length > 0, taken: holders.length > 0 };
 }
 
 /** Which of the identifiers another user already holds, case-insensitively. */
@@ -152,6 +168,7 @@ export async function createManagedUser(db: Database, values: NewManagedUser): P
         passwordHash: values.passwordHash,
         role: values.role,
         allZones: values.allZones,
+        staffId: values.staffId,
       })
       .returning({ id: user.id });
     if (created === undefined) {
@@ -238,6 +255,7 @@ export async function updateManagedUser(
       ...(changes.passwordHash === undefined ? {} : { passwordHash: changes.passwordHash }),
       ...(changes.role === undefined ? {} : { role: changes.role }),
       ...(changes.allZones === undefined ? {} : { allZones: changes.allZones }),
+      ...(changes.staffId === undefined ? {} : { staffId: changes.staffId }),
     };
     if (Object.keys(columns).length > 0) {
       await tx.update(user).set(columns).where(eq(user.id, targetId));
@@ -258,6 +276,8 @@ export async function deleteManagedUser(db: Database, actorId: string, targetId:
       .update(user)
       .set({
         isActive: false,
+        // SPEC-39: free the employee link so a new login can take it.
+        staffId: null,
         username: sql`left(${user.username}, ${keep}) || ${suffix}`,
         email: sql`left(${user.email}, ${keep}) || ${suffix}`,
       })

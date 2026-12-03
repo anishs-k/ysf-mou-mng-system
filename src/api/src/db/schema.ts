@@ -48,6 +48,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import {
   COMMERCIAL_BASES,
@@ -110,6 +111,14 @@ export const user = pgTable(
      * never silently widen them to all zones.
      */
     allZones: boolean("all_zones").notNull().default(false),
+    /**
+     * SPEC-39: the HMRC employee this login belongs to, so their per-employee
+     * access (employee_permission) applies when they sign in. Optional; one login
+     * per employee. Cleared when the HMRC row goes or the user is deleted.
+     */
+    staffId: varchar("staff_id", { length: 30 })
+      .unique()
+      .references((): AnyPgColumn => hmrc.staffId, { onDelete: "set null" }),
   },
   () => [check("user_role_chk", enumCheck("user_role_chk", "role", USER_ROLES))],
 );
@@ -687,6 +696,88 @@ export const exportJob = pgTable(
   ],
 );
 
+/**
+ * SPEC-37. The HMRC staff register: one row per staff member from the PagarBook
+ * "Staff Details" export, keyed by Staff ID so each upload adds new staff and
+ * updates existing ones. Holds personal data (Aadhar, PAN, bank, UAN, ESI, PF):
+ * the API masks those numbers for anyone without "hmrc.sensitive".
+ */
+export const hmrc = pgTable(
+  "hmrc",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    staffId: varchar("staff_id", { length: 30 }).notNull().unique(),
+    staffName: varchar("staff_name", { length: 150 }).notNull(),
+    phone: varchar("phone", { length: 20 }),
+    email: varchar("email", { length: 255 }),
+    dateOfJoining: date("date_of_joining"),
+    designation: varchar("designation", { length: 150 }),
+    gender: varchar("gender", { length: 20 }),
+    bloodGroup: varchar("blood_group", { length: 10 }),
+    dateOfBirth: date("date_of_birth"),
+    maritalStatus: varchar("marital_status", { length: 20 }),
+    uanNumber: varchar("uan_number", { length: 30 }),
+    aadharNumber: varchar("aadhar_number", { length: 20 }),
+    panNumber: varchar("pan_number", { length: 15 }),
+    esiNumber: varchar("esi_number", { length: 30 }),
+    pfNumber: varchar("pf_number", { length: 40 }),
+    bankName: varchar("bank_name", { length: 100 }),
+    bankAccountNumber: varchar("bank_account_number", { length: 40 }),
+    bankAccountName: varchar("bank_account_name", { length: 150 }),
+    bankIfsc: varchar("bank_ifsc", { length: 20 }),
+    branch: varchar("branch", { length: 100 }),
+    department: varchar("department", { length: 100 }),
+    updatedBy: uuid("updated_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("hmrc_department_idx").on(t.department), index("hmrc_branch_idx").on(t.branch)],
+);
+
+/**
+ * SPEC-39. One employee's access changes on top of their role, one row per
+ * permission: GRANT adds it, REVOKE takes the role's away. Keyed by HMRC Staff
+ * ID, so it can be set before the employee has a login. Only the difference
+ * from the role is stored, so a later role change still reaches the employee.
+ */
+export const employeePermission = pgTable(
+  "employee_permission",
+  {
+    staffId: varchar("staff_id", { length: 30 })
+      .notNull()
+      .references(() => hmrc.staffId, { onDelete: "cascade" }),
+    permission: varchar("permission", { length: 40 }).notNull(),
+    effect: varchar("effect", { length: 10 }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.staffId, t.permission] }),
+    check("employee_permission_effect_chk", sql.raw("effect IN ('GRANT', 'REVOKE')")),
+    check(
+      "employee_permission_permission_chk",
+      enumCheck("employee_permission_permission_chk", "permission", PERMISSIONS.filter((value) => value !== "users.manage")),
+    ),
+  ],
+);
+
+/** SPEC-39: who changed an employee's access, when, and the grants and revokes after the save. Append-only. */
+export const employeePermissionAudit = pgTable(
+  "employee_permission_audit",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    staffId: varchar("staff_id", { length: 30 }).notNull(),
+    grants: jsonb("grants").$type<string[]>().notNull(),
+    revokes: jsonb("revokes").$type<string[]>().notNull(),
+    changedBy: uuid("changed_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("employee_permission_audit_staff_idx").on(t.staffId)],
+);
+
+export type Hmrc = typeof hmrc.$inferSelect;
 export type User = typeof user.$inferSelect;
 export type Session = typeof session.$inferSelect;
 export type LoginAttempt = typeof loginAttempt.$inferSelect;
